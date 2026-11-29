@@ -47,7 +47,7 @@ public final class SFDracFun2 extends JavaPlugin implements SlimefunAddon {
         LegacyConfigMigration.migrateStagedDefaults(this);
 
         getLogger().info("SF_DracFun2 clean-room compatibility layer starting.");
-        getLogger().info("The dragon rises again! | Original DracFun by Phoenix | Maintained by wickidcow");
+        getLogger().info("The dragon rises again! | Original DracFun by Phoenix | Clean-room rewrite by wickidcow");
         getLogger().info("Report issues: " + getBugTrackerURL());
         getLogger().info("Legacy compatibility target: DracFun " + LEGACY_DRACFUN_VERSION);
         getLogger().info("No original DracFun source code or assets are bundled in this plugin.");
