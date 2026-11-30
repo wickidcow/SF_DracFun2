@@ -28,7 +28,7 @@ jobs:
           java-version: '25'
           distribution: temurin
 
-      - name: Setup Gradle 9.4.1
+      - name: Setup Gradle 9.9.2
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.9.2'
@@ -763,7 +763,7 @@ jobs:
           set -euo pipefail
           SMOKE_DIR="$RUNNER_TEMP/dracfun-paper-smoke"
           mkdir -p "$SMOKE_DIR/plugins"
-          cp build/libs/SFL_DracFun-Reborn2.0.4.jar "$SMOKE_DIR/plugins/"
+          cp build/libs/SFL_DracFun-Reborn2.0.5.jar "$SMOKE_DIR/plugins/"
           cp libs/Slimefun-Legacy.jar "$SMOKE_DIR/plugins/Slimefun-Legacy4.1.51.jar"
 
           # Reproduce the staged-development config that left upgraded servers
@@ -798,12 +798,12 @@ jobs:
           EOF
 
           PAPER_URL=$(curl -fsSL --retry 3 \
-            -H 'User-Agent: SF_DracFun2-CI/2.0.4 (https://github.com/wickidcow/SF_DracFun2)' \
+            -H 'User-Agent: SF_DracFun2-CI/2.0.5 (https://github.com/wickidcow/SF_DracFun2)' \
             https://fill.papermc.io/v3/projects/paper/versions/26.2/builds \
             | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // empty')
           test -n "$PAPER_URL"
           curl -fL --retry 3 \
-            -H 'User-Agent: SF_DracFun2-CI/2.0.4 (https://github.com/wickidcow/SF_DracFun2)' \
+            -H 'User-Agent: SF_DracFun2-CI/2.0.5 (https://github.com/wickidcow/SF_DracFun2)' \
             "$PAPER_URL" -o "$SMOKE_DIR/paper.jar"
 
           printf 'eula=true\n' > "$SMOKE_DIR/eula.txt"
@@ -873,12 +873,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR=build/libs/SFL_DracFun-Reborn2.0.4.jar
+          JAR=build/libs/SFL_DracFun-Reborn2.0.5.jar
           test -s "$JAR"
           unzip -p "$JAR" plugin.yml > build/plugin.yml
           grep -Eq '^api-version:.*1\.21\.11' build/plugin.yml
           grep -Eq '^folia-supported:[[:space:]]*true' build/plugin.yml
-          grep -Eq '^version:.*2\.0\.4' build/plugin.yml
+          grep -Eq '^version:.*2\.0\.5' build/plugin.yml
           unzip -p "$JAR" config.yml > build/config.yml
           grep -Eq '^config-version:[[:space:]]*1[[:space:]]*$' build/config.yml
           for feature in materials end-resource energy-infuser item-converter fusion-crafting modular-gear energy-core reactor chaos-guardian; do
@@ -886,7 +886,7 @@ jobs:
           done
           grep -Eq '^[[:space:]]{2}fix-broken-arrow-penetration:[[:space:]]*false[[:space:]]*$' build/config.yml
           if grep -Fq 'DracFun Reborn 2.0.1' build/config.yml; then
-            echo 'Stale 2.0.1 branding remains in packaged 2.0.4 config.' >&2
+            echo 'Stale 2.0.1 branding remains in packaged 2.0.5 config.' >&2
             exit 1
           fi
           if unzip -l "$JAR" | grep -Eq 'me/phoenix/(dracfun|metrics)/'; then
@@ -899,8 +899,8 @@ jobs:
       - name: Upload raw JAR artifact
         uses: actions/upload-artifact@v7
         with:
-          name: SFL_DracFun-Reborn2.0.4.jar
-          path: build/libs/SFL_DracFun-Reborn2.0.4.jar
+          name: SFL_DracFun-Reborn2.0.5.jar
+          path: build/libs/SFL_DracFun-Reborn2.0.5.jar
           archive: false
           if-no-files-found: error
 

@@ -1,131 +1,99 @@
-name: Publish DracFun Reborn Release
+name: Publish verified DracFun Reborn release
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - '.github/workflows/publish-release.yml'
-  workflow_dispatch:
+  workflow_run:
+    workflows: ['Build SFL DracFun Reborn']
+    types: [completed]
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
 
-env:
-  RELEASE_TAG: v2.0.4
-  SOURCE_REF: ${{ github.sha }}
-  JAR_NAME: SFL_DracFun-Reborn2.0.4.jar
+concurrency:
+  group: dracfun-immutable-release
+  cancel-in-progress: false
 
 jobs:
   release:
-    name: Build and publish raw JAR
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RELEASE_TAG: v2.0.5
+      JAR_NAME: SFL_DracFun-Reborn2.0.5.jar
     steps:
-      - name: Checkout exact tested source
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ env.SOURCE_REF }}
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Setup Gradle 9.4.1
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.9.2'
-
-      - name: Download Slimefun Legacy 4.1.51 API target
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Require exact successful current-main source and absent release
+        id: gate
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p libs
-          curl -fL --retry 3 \
-            -o libs/Slimefun-Legacy.jar \
-            https://github.com/wickidcow/Slimefun-Legacy/releases/download/v4.1.51/Slimefun-Legacy4.1.51.jar
-          test -s libs/Slimefun-Legacy.jar
-
-      - name: Build exact universal release JAR
-        shell: bash
-        run: |
-          set -euo pipefail
-          gradle clean shadowJar \
-            -Pplatform=paper \
-            -PplatformVersion=1.21.11-R0.1-SNAPSHOT \
-            -PreleaseJvm=21 \
-            --stacktrace --no-daemon
-
-          JAR="build/libs/${JAR_NAME}"
-          test -s "$JAR"
-          jar tf "$JAR" >/dev/null
-          javap -verbose -classpath "$JAR" io.github.wickidcow.sfdracfun2.SFDracFun2 \
-            | grep -Fq 'major version: 65'
-          ACTUAL_SHA256="$(sha256sum "$JAR" | awk '{print $1}')"
-          echo "SHA-256: $ACTUAL_SHA256"
-          echo "Built tested release artifact for $SOURCE_REF"
-
-      - name: Verify packaged metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          JAR="build/libs/${JAR_NAME}"
-          unzip -p "$JAR" plugin.yml > build/plugin.yml
-          unzip -p "$JAR" config.yml > build/config.yml
-          grep -Eq '^version:.*2\.0\.4' build/plugin.yml
-          grep -Eq '^api-version:.*1\.21\.11' build/plugin.yml
-          grep -Eq '^folia-supported:[[:space:]]*true' build/plugin.yml
-          for feature in materials end-resource energy-infuser item-converter fusion-crafting modular-gear energy-core reactor chaos-guardian; do
-            grep -Eq "^[[:space:]]{2}${feature}:[[:space:]]*true[[:space:]]*$" build/config.yml
-          done
-
-      - name: Upload raw JAR artifact
-        uses: actions/upload-artifact@v7
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
+          grep -Fxq 'version = "2.0.5"' build.gradle.kts
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >/dev/null 2>"$RUNNER_TEMP/release.err"; then
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/release.err"; then
+            cat "$RUNNER_TEMP/release.err" >&2
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>"$RUNNER_TEMP/tag.err"; then
+            echo 'Refusing to retarget existing tag' >&2
+            exit 1
+          elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/tag.err"; then
+            cat "$RUNNER_TEMP/tag.err" >&2
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          items=json.loads((Path(os.environ['RUNNER_TEMP'])/'artifacts.json').read_text())['artifacts']
+          matches=[x for x in items if x['name']==os.environ['JAR_NAME'] and not x['expired'] and x.get('workflow_run',{}).get('head_sha')==os.environ['SOURCE_SHA']]
+          if len(matches)!=1 or not re.fullmatch(r'sha256:[0-9a-f]{64}',matches[0].get('digest','')):
+              raise SystemExit('Missing exact verified raw artifact digest')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('digest='+matches[0]['digest'][7:]+'\n')
+              out.write('publish=true\n')
+          PY
+      - name: Download exact tested raw JAR
+        if: steps.gate.outputs.publish == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: ${{ env.JAR_NAME }}
-          path: build/libs/${{ env.JAR_NAME }}
-          archive: false
-          if-no-files-found: error
-
-      - name: Publish v2.0.4 GitHub Release
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: dist
+          skip-decompress: true
+      - name: Verify and create distinct immutable release
+        if: steps.gate.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ steps.gate.outputs.digest }}
         shell: bash
         run: |
           set -euo pipefail
-          JAR="build/libs/${JAR_NAME}"
-          cat > release-notes.md <<'EOF'
-          DracFun Reborn 2.0.4
-
-          Clean-room Slimefun Legacy reimplementation of the discontinued DracFun 2.0.10 addon.
-
-          - Preserves the complete audited 134-ID DracFun 2.0.10 compatibility surface plus 3 migration aliases.
-          - Fixes upgraded early-test installations that were stuck on the old staged config with only Materials enabled.
-          - Replaces the obsolete placeholder DracFun Guide text with completed Reborn progression guidance.
-          - Restores exact 2.0.10 Undying semantics: death-event cancellation/revive, zero dropped XP,
-            legacy revive health/invincibility values, and the original cooldown-before-charge-check quirk.
-          - Restores Draconium progression, exact recipes/Fusion costs, Energy Infuser, Item Converter,
-            modular equipment/modules, Energy Core multiblocks, Draconic Reactor, and Chaos Guardian.
-          - CI now boots Paper 26.2 using the exact legacy staged config and requires automatic migration to the full feature set.
-          - Validated on Paper 1.21.11, Paper/Purpur 26.2, Paper/Purpur 26.3, and Folia 26.2.
-          - Runtime-smoked on Paper 26.2 with Slimefun Legacy 4.1.51: 134/134 IDs and 3/3 aliases accounted for.
-          - Universal release artifact is Java 21 bytecode.
-          - Remove the original DracFun 2.0.10 JAR before installing Reborn.
-
-          Release artifact: SFL_DracFun-Reborn2.0.4.jar
-          EOF
-
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$JAR" \
-              --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$RELEASE_TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "DracFun Reborn 2.0.4" \
-              --notes-file release-notes.md
-          else
-            gh release create "$RELEASE_TAG" "$JAR" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$SOURCE_REF" \
-              --title "DracFun Reborn 2.0.4" \
-              --notes-file release-notes.md
-          fi
+          JAR="dist/$JAR_NAME"
+          test -s "$JAR"
+          printf '%s  %s\n' "$EXPECTED" "$JAR" | sha256sum --check --strict
+          unzip -tqq "$JAR"
+          unzip -p "$JAR" plugin.yml | grep -Eq '^version:.*2\.0\.5'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$SOURCE_SHA" >/dev/null
+          gh release create "$RELEASE_TAG" "$JAR" --verify-tag --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title 'DracFun Reborn 2.0.5' --notes-file docs/releases/2.0.5.md
+          mkdir -p verify-download
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$JAR_NAME" --dir verify-download
+          cmp "$JAR" "verify-download/$JAR_NAME"

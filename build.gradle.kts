@@ -37,7 +37,7 @@ dependencies {
 }
 
 group = "io.github.wickidcow"
-version = "2.0.4"
+version = "2.0.5"
 description = "Clean-room DracFun compatibility addon for Slimefun Legacy"
 
 java {
